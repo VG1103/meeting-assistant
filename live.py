@@ -75,9 +75,10 @@ def listen(name, bucket):
 def write():
     while True:
         name, recording = orders.get()
-        segments, info = model.transcribe(to_wav(recording))
+        segments, info = model.transcribe(to_wav(recording),temperature=0)
         for i in segments:
-            print(name + ":", i.text)            
+            if i.no_speech_prob < 0.3:
+                print(name + ":", i.text)            
 
 def add_source(name, stream):
     bucket = queue.Queue()
