@@ -26,6 +26,14 @@ stream = audio.open(
     input_device_index=speaker["index"],
     frames_per_buffer=CHUNK,
 )
+
+mic = audio.open(
+    format=pyaudio.paInt16,
+    channels=CHANNELS,
+    rate=RATE,
+    input=True,
+    frames_per_buffer=CHUNK,
+)
 orders = queue.Queue()
 
 def to_wav(recording):
@@ -48,28 +56,35 @@ def paused(recording):
         return False
     return parts[-1]["end"] < len(sound)
 
-def listen():
+def catch(stream, bucket):
+    while True:
+        bucket.put(stream.read(CHUNK))
+
+def listen(name, bucket):
     half_second = int(RATE / CHUNK / 2)
     full = int(RATE / CHUNK * SECONDS)
-    for number in range(6):
+    while True:
         recording = []
         while True:
             for i in range(half_second):
-                recording.append(stream.read(CHUNK))
+                recording.append(bucket.get())
             if paused(recording) or len(recording) >= full:
                 break
-        orders.put(recording)
-    orders.put(None)
+        orders.put((name, recording))      
 
 def write():
     while True:
-        recording = orders.get()
-        if recording is None:
-            break
+        name, recording = orders.get()
         segments, info = model.transcribe(to_wav(recording))
         for i in segments:
-            print(i.text)
-threading.Thread(target=listen).start()
-write()
-stream.close()
-audio.terminate()
+            print(name + ":", i.text)            
+
+def add_source(name, stream):
+    bucket = queue.Queue()
+    threading.Thread(target=catch, args=(stream, bucket), daemon=True).start()
+    threading.Thread(target=listen, args=(name, bucket), daemon=True).start()
+
+add_source("Them", stream)
+add_source("Me", mic)
+threading.Thread(target=write, daemon=True).start()
+input("Listening. Press Enter to stop.\n")
